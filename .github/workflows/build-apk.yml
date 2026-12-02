@@ -9,6 +9,7 @@ on:
       - 'settings.gradle'
       - 'gradle.properties'
       - 'index.html'
+      - 'MainActivity.java'
       - '.github/workflows/build-apk.yml'
 
 permissions:
