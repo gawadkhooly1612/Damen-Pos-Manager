@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageFinished(WebView view, String url) {
-                view.evaluateJavascript("(function(){window.print=function(){if(window.AndroidApp){AndroidApp.printPage();}};})();", null);
+                view.evaluateJavascript("(function(){window.print=function(){if(window.AndroidApp){AndroidApp.printPage();}};var st=document.createElement('style');st.id='android-report-toolbar-fix';st.textContent='.fsv>.tb{gap:8px;flex-wrap:wrap}.fsv>.tb>button{min-height:42px;min-width:104px;padding:9px 13px;display:inline-flex;align-items:center;justify-content:center;text-align:center;white-space:normal;line-height:1.35;font-size:13px;font-weight:700;flex:0 1 132px}.fsv>.tb>h2{min-width:0;flex:1 1 180px}@media(max-width:520px){.fsv>.tb{padding:10px 12px;gap:7px}.fsv>.tb>button{flex:1 1 calc(50% - 7px);min-width:0;max-width:none;min-height:44px;padding:8px 6px;font-size:12px}.fsv>.tb>h2{flex:1 1 100%;font-size:17px}}';document.head.appendChild(st);})();", null);
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {
