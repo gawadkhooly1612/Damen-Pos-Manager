@@ -12,13 +12,19 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Base64;
 import android.widget.Toast;
 import android.webkit.WebResourceRequest;
+
+import java.io.OutputStream;
 
 public class MainActivity extends Activity {
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
     private static final int FILE_CHOOSER_REQUEST = 1001;
+    private static final int SAVE_FILE_REQUEST = 1002;
+    private byte[] pendingSaveBytes;
+    private String pendingMimeType = "application/octet-stream";
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -46,7 +52,28 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageFinished(WebView view, String url) {
-                view.evaluateJavascript("(function(){window.print=function(){if(window.AndroidApp){AndroidApp.printPage();}};})();", null);
+                // Keep print/PDF behavior unchanged and route browser-generated downloads
+                // through Android's native "Save to" document picker.
+                view.evaluateJavascript(
+                    "(function(){" +
+                    "window.print=function(){if(window.AndroidApp){AndroidApp.printPage();}};" +
+                    "if(window.__damenSavePickerInstalled)return;window.__damenSavePickerInstalled=true;" +
+                    "document.addEventListener('click',function(ev){" +
+                    "var a=ev.target&&ev.target.closest?ev.target.closest('a[download]'):null;" +
+                    "if(!a)return;var href=a.href||'';" +
+                    "if(!href.startsWith('blob:')&&!href.startsWith('data:'))return;" +
+                    "ev.preventDefault();ev.stopImmediatePropagation();" +
+                    "var name=a.getAttribute('download')||'Damen-Export';" +
+                    "fetch(href).then(function(r){return r.blob();}).then(function(blob){" +
+                    "var reader=new FileReader();reader.onloadend=function(){" +
+                    "var data=String(reader.result||'');var comma=data.indexOf(',');" +
+                    "if(comma<0){alert('تعذر تجهيز الملف للحفظ');return;}" +
+                    "if(window.AndroidApp){window.AndroidApp.saveFile(data.substring(comma+1),name,blob.type||'application/octet-stream');}" +
+                    "else{alert('ميزة الحفظ متاحة داخل تطبيق أندرويد فقط');}" +
+                    "};reader.readAsDataURL(blob);" +
+                    "}).catch(function(){alert('تعذر تجهيز الملف للحفظ، حاول مرة أخرى');});" +
+                    "},true);" +
+                    "})();", null);
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {
@@ -73,6 +100,26 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        @JavascriptInterface public void saveFile(String base64Data, String fileName, String mimeType) {
+            runOnUiThread(() -> {
+                try {
+                    pendingSaveBytes = Base64.decode(base64Data, Base64.DEFAULT);
+                    pendingMimeType = (mimeType == null || mimeType.trim().isEmpty())
+                        ? "application/octet-stream" : mimeType;
+                    String safeName = (fileName == null || fileName.trim().isEmpty())
+                        ? "Damen-Export" : fileName.replaceAll("[\\\\/:*?\\\"<>|]", "_");
+                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType(pendingMimeType);
+                    intent.putExtra(Intent.EXTRA_TITLE, safeName);
+                    startActivityForResult(intent, SAVE_FILE_REQUEST);
+                } catch (Exception e) {
+                    pendingSaveBytes = null;
+                    Toast.makeText(MainActivity.this, "تعذر فتح نافذة اختيار مكان الحفظ", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -81,6 +128,20 @@ public class MainActivity extends Activity {
             Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
             fileCallback.onReceiveValue(result);
             fileCallback = null;
+            return;
+        }
+        if (requestCode == SAVE_FILE_REQUEST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && pendingSaveBytes != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                    if (out == null) throw new IllegalStateException("Unable to open destination");
+                    out.write(pendingSaveBytes);
+                    out.flush();
+                    Toast.makeText(this, "تم حفظ الملف بنجاح", Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    Toast.makeText(this, "تعذر حفظ الملف في المكان المحدد", Toast.LENGTH_LONG).show();
+                }
+            }
+            pendingSaveBytes = null;
         }
     }
 
@@ -91,6 +152,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (webView != null) { webView.destroy(); webView = null; }
+        pendingSaveBytes = null;
         super.onDestroy();
     }
 }
